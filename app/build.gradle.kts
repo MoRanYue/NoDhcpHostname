@@ -55,5 +55,12 @@ android {
 }
 
 dependencies {
-    compileOnly("io.github.libxposed:api:101.0.1")
+    // Provided by the injected framework inside the hooked process.
+    compileOnly(libs.libxposed.api)
+    // Binder client for the settings UI; also merges XposedProvider into the manifest.
+    implementation(libs.libxposed.service) {
+        // Published with a Kotlin dependency, but its classes have no Kotlin
+        // references; dropping it keeps the module free of extra runtime code.
+        exclude(group = "org.jetbrains.kotlin")
+    }
 }

@@ -1,5 +1,6 @@
 package io.github.moranyue.nodhcphostname;
 
+import android.content.SharedPreferences;
 import android.util.Log;
 
 import java.lang.reflect.Field;
@@ -27,7 +28,12 @@ public class HookEntry extends XposedModule {
 
     // DHCP option codes (RFC 2132)
     private static final int OPT_HOST_NAME = 12;          // Host Name
+    private static final int OPT_PARAMETER_REQUEST_LIST = 55;
     private static final int OPT_VENDOR_CLASS_ID = 60;    // Vendor Class Identifier
+
+    /** Cached view of the module's remote preferences, refreshed on demand. */
+    private volatile SharedPreferences remotePrefs;
+    private volatile boolean remotePrefsLookupFailed;
 
     @Override
     public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
@@ -111,6 +117,14 @@ public class HookEntry extends XposedModule {
                 log(Log.INFO, TAG, "Blocked DHCP option " + option + " (" + optionName(option) + ") TLV: byte[]");
                 return null; // skip original static void method
             }
+            if (option == OPT_PARAMETER_REQUEST_LIST) {
+                byte[] spoofed = spoofParameterRequestList();
+                if (spoofed != null) {
+                    log(Log.INFO, TAG, "Rewrote DHCP option 55 to " + Prefs.describe(spoofed));
+                    Object[] args = {chain.getArg(0), chain.getArg(1), spoofed};
+                    return chain.proceed(args);
+                }
+            }
             return chain.proceed();
         });
     }
@@ -137,6 +151,46 @@ public class HookEntry extends XposedModule {
             }
             return chain.proceed();
         });
+    }
+
+    /**
+     * Builds the replacement option 55 payload, or {@code null} when the profile
+     * keeps the value produced by the ROM.
+     *
+     * <p>The preferences are read on every call rather than cached here: the
+     * framework hands out a live view that is updated in place when the settings
+     * screen writes, so re-reading picks up a change without waiting for the
+     * module to be reinjected.
+     */
+    private byte[] spoofParameterRequestList() {
+        try {
+            SharedPreferences prefs = remotePreferences();
+            if (prefs == null) return null;
+            String profile = prefs.getString(Prefs.KEY_PROFILE, Prefs.PROFILE_OFF);
+            byte[] table = Prefs.tableFor(profile);
+            if (table == null) return null;
+            boolean append = prefs.getBoolean(Prefs.KEY_APPEND_REQUIRED, true);
+            return append ? Prefs.withRequiredOptions(table) : table;
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "Failed to read option 55 settings, keeping the ROM list", t);
+            return null;
+        }
+    }
+
+    private SharedPreferences remotePreferences() {
+        SharedPreferences prefs = remotePrefs;
+        if (prefs != null || remotePrefsLookupFailed) return prefs;
+        synchronized (this) {
+            if (remotePrefs == null && !remotePrefsLookupFailed) {
+                try {
+                    remotePrefs = getRemotePreferences(Prefs.GROUP);
+                } catch (Throwable t) {
+                    remotePrefsLookupFailed = true;
+                    log(Log.WARN, TAG, "Remote preferences are unavailable; option 12/60 blocking still applies", t);
+                }
+            }
+            return remotePrefs;
+        }
     }
 
     private static Field getDeclaredFieldInHierarchy(Class<?> cls, String name) throws NoSuchFieldException {

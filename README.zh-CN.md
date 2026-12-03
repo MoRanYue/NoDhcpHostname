@@ -11,11 +11,11 @@ Hostname (12): "Xiaomi-15"
 Vendor-Class (60): "android-dhcp-16"
 ```
 
-本模块会在 DHCP 报文发送前拦截 Option 12 与 Option 60，从而减少设备名称、系统版本等信息泄露给路由器或 DHCP 服务器。
+本模块会在 DHCP 报文发送前拦截 Option 12 与 Option 60，从而减少设备名称、系统版本等信息泄露给路由器或 DHCP 服务器。它还可以把 Option 55（Parameter Request List）改写为其它系统的列表，因为该选项的内容与顺序是常见的指纹识别依据。
 
 ## 功能说明
 
-本模块会挂钩 Android NetworkStack，并阻止 DHCP Host Name（Option 12）与 Vendor Class Identifier（Option 60）被写入报文。
+本模块会挂钩 Android NetworkStack，并阻止 DHCP Host Name（Option 12）与 Vendor Class Identifier（Option 60）被写入报文。在未选择「保持 ROM 原值」（默认）时，还会改写 Parameter Request List（Option 55）。
 
 目标包名：
 
@@ -40,7 +40,22 @@ addTlv(ByteBuffer, byte, byte[])
 addCommonClientTlvs(ByteBuffer)
 ```
 
-当 DHCP option 编号为 `12`（Host Name）或 `60`（Vendor Class Identifier）时，模块会跳过原始方法，从而阻止这些选项被写入 DHCP 报文。
+当 DHCP option 编号为 `12`（Host Name）或 `60`（Vendor Class Identifier）时，模块会跳过原始方法，从而阻止这些选项被写入 DHCP 报文。当编号为 `55`（Parameter Request List）且已选择伪造配置时，模块会在原方法执行前替换其内容。
+
+### Option 55 配置
+
+在模块的设置界面（LSPosed 中模块条目对应的启动入口）可选择：
+
+```text
+保持 ROM 原值      使用 Android 默认行为，不改写（默认）
+Linux              ISC dhclient 的顺序
+iOS / macOS        Apple 的顺序
+Windows 10 / 11    Microsoft 的顺序
+```
+
+默认会为所选列表补上 `51`、`58`、`59` 三个选项。Android 会把不含 Option 51 的 DHCP 回应视为无限期租约，之后永不续租，因此丢掉它会静默破坏续租流程；随模块提供的列表同样保留了 1、3、6，否则客户端不会请求子网掩码、网关与 DNS 服务器。不了解后果时请不要取消该勾选。
+
+设置在每次发包时重新读取，因此修改后无需重启网络栈，下一次 DHCP 交互即会生效。
 
 > 说明：在 HyperOS 4 的 NetworkStack 反编译代码中，Option 60 的值来自 `DhcpPacket.getVendorId()`，默认形如 `android-dhcp-<系统版本>`（例如 `android-dhcp-16`），在 `addCommonClientTlvs()` 中通过 `addTlv` 写入。除该路径外不存在其它 Option 60 写入点（自定义客户端选项中的类型 60 会被显式跳过，仅用于提供 Vendor ID 字符串），因此拦截 `addTlv` 与 `addCommonClientTlvs` 可以完整移除 Vendor-Class。作为双保险，模块在 `addCommonClientTlvs()` 执行前还会把 `mHostName` 与 `mVendorId` 字段置空，以兼容把这两个选项直接写入 ByteBuffer 的定制 ROM。
 
@@ -130,7 +145,7 @@ Hostname (12)
 Vendor-Class (60)
 ```
 
-本模块不会移除 Client-ID、Requested-IP、Parameter-Request 等其它 DHCP 选项。
+本模块不会移除 Client-ID、Requested-IP 等其它 DHCP 选项；Option 55 仅在选择了「保持 ROM 原值」以外的配置时才改写。
 
 ## 兼容性说明
 
@@ -163,7 +178,9 @@ DHCP_HOST_NAME
 
 ## 局限性
 
-本模块只阻止 DHCP Option 12 Hostname 与 Option 60 Vendor Class Identifier。
+本模块会阻止 DHCP Option 12 Hostname 与 Option 60 Vendor Class Identifier，并可改写 Option 55。
+
+改写 Option 55 只改变了客户端索取哪些参数。指纹识别工具仍可从同一报文的其它字段与 TCP/IP 栈特征判断出 Android，因此这只是一种部分伪装，并不能真正冒充其它系统。
 
 它不会隐藏：
 

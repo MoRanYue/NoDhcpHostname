@@ -11,11 +11,11 @@ Hostname (12): "Xiaomi-15"
 Vendor-Class (60): "android-dhcp-16"
 ```
 
-This module blocks DHCP Option 12 and Option 60 before the packet is sent, reducing device-name and OS-version leakage to routers and DHCP servers.
+This module blocks DHCP Option 12 and Option 60 before the packet is sent, reducing device-name and OS-version leakage to routers and DHCP servers. It can also rewrite Option 55 (Parameter Request List) to a list used by another OS, because its contents and ordering are a common fingerprinting signal.
 
 ## What it does
 
-This module hooks Android NetworkStack and blocks DHCP Host Name (Option 12) and Vendor Class Identifier (Option 60) option generation.
+This module hooks Android NetworkStack and blocks DHCP Host Name (Option 12) and Vendor Class Identifier (Option 60) option generation. It can optionally rewrite the Parameter Request List (Option 55) unless the profile is set to keep the ROM value, which is the default.
 
 Target packages:
 
@@ -40,7 +40,22 @@ addTlv(ByteBuffer, byte, byte[])
 addCommonClientTlvs(ByteBuffer)
 ```
 
-When the DHCP option code is `12` (Host Name) or `60` (Vendor Class Identifier), the original method is skipped.
+When the DHCP option code is `12` (Host Name) or `60` (Vendor Class Identifier), the original method is skipped. When it is `55` (Parameter Request List) and a spoofing profile is selected, the payload is replaced before the original method runs.
+
+### Option 55 profiles
+
+Open the module's settings screen (the launcher entry LSPosed shows for the module) to pick one of:
+
+```text
+Keep the ROM value   Android default, no rewriting (default)
+Linux                ISC dhclient order
+iOS / macOS          Apple order
+Windows 10 / 11      Microsoft order
+```
+
+By default the module appends options `51`, `58` and `59` to whichever list is selected. Android treats a DHCP reply without option 51 as an infinite lease and never renews it, so dropping it silently breaks renewal; options 1, 3 and 6 are also kept by the shipped tables because without them the client would not request a subnet mask, router or DNS server. Uncheck the box only if you understand the consequence.
+
+Settings are read on every packet, so a change applies to the next DHCP exchange without restarting the network stack.
 
 > Note: in decompiled HyperOS 4 NetworkStack code, the Option 60 value comes from `DhcpPacket.getVendorId()`, defaulting to something like `android-dhcp-<os version>` (e.g. `android-dhcp-16`), and is written in `addCommonClientTlvs()` via `addTlv`. There is no other Option 60 write path (type 60 entries in the customized client options are explicitly skipped and only feed the Vendor ID string), so hooking `addTlv` and `addCommonClientTlvs` removes Vendor-Class completely. As a second line of defense, the module also nulls the `mHostName` and `mVendorId` fields before `addCommonClientTlvs()` runs, covering custom ROMs that serialize these options straight into the ByteBuffer.
 
@@ -130,7 +145,7 @@ Hostname (12)
 Vendor-Class (60)
 ```
 
-Other DHCP options, such as Client-ID, Requested-IP, and Parameter-Request, are not removed by this module.
+Other DHCP options, such as Client-ID and Requested-IP, are not removed by this module. Option 55 is only rewritten when a profile other than “Keep the ROM value” is selected.
 
 ## Compatibility notes
 
@@ -164,7 +179,9 @@ Then adjust the hook target accordingly.
 
 ## Limitations
 
-This module only blocks DHCP Option 12 Hostname and Option 60 Vendor Class Identifier.
+This module blocks DHCP Option 12 Hostname and Option 60 Vendor Class Identifier, and can rewrite Option 55.
+
+Rewriting Option 55 only changes what the client asks for. A fingerprinting tool can still identify Android from other traits of the same packet and of the TCP/IP stack, so this is a partial disguise, not a full impersonation of another OS.
 
 It does not hide:
 

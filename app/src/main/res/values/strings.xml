@@ -1,5 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">No DHCP Hostname</string>
-    <string name="app_desc">Block DHCP Option 12 Hostname and Option 60 Vendor-Class in Android NetworkStack.</string>
+    <string name="app_desc">Block DHCP Option 12 Hostname, Option 60 Vendor-Class and spoof Option 55 in Android NetworkStack.</string>
+
+    <string name="settings_title">DHCP options</string>
+
+    <string name="status_connecting">Connecting to LSPosed\u2026</string>
+    <string name="status_unavailable">LSPosed service not reachable. Make sure the module is enabled and granted scope, then reopen this screen.</string>
+    <string name="status_service_format">LSPosed %1$s (%2$s)</string>
+
+    <string name="section_profile">Option 55 (Parameter Request List)</string>
+    <string name="section_profile_hint">Rewrites the list of parameters the DHCP client asks the server for. Some fingerprinting tools infer the OS from the order of this list. Option 12 and 60 stay blocked regardless of this setting.</string>
+    <string name="profile_off">Keep the ROM value</string>
+    <string name="profile_linux">Linux (ISC dhclient)</string>
+    <string name="profile_apple">iOS / macOS</string>
+    <string name="profile_windows">Windows 10 / 11</string>
+
+    <string name="section_required">Lease renewal options</string>
+    <string name="append_required">Always append 51, 58 and 59</string>
+    <string name="append_required_hint">Android treats a reply without option 51 as an infinite lease and never renews it. Keeping these three options at the end of the list costs nothing and keeps renewal working. Turn this off only if you know what you are doing.</string>
+
+    <string name="section_preview">Effective list</string>
+    <string name="preview_off">Option 55 is left untouched.</string>
+    <string name="preview_format">%1$s\n\n%2$d options</string>
+
+    <string name="footer_hint">Saved immediately. The next DHCP exchange uses the new list, so toggling Wi-Fi or airplane mode is enough — no reboot needed. The DHCP client also asks for options 114 and 108 on top of this list; those are separate options, not part of option 55.</string>
 </resources>
