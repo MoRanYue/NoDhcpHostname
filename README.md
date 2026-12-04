@@ -20,9 +20,16 @@ This module hooks Android NetworkStack and blocks DHCP Host Name (Option 12) and
 Target packages:
 
 ```text
+system
 com.android.networkstack
 com.google.android.networkstack
 ```
+
+`system` covers Android 11 and older releases, where the in-process NetworkStack
+(`com.android.networkstack.inprocess`, `sharedUserId=android.uid.system`,
+`android:process="system"`) runs the DHCP client inside `system_server` instead of a
+standalone app process. In that process the framework dispatches
+`onSystemServerStarting()` instead of the first `onPackageLoaded()` callback.
 
 Known target classes (tried in order at runtime, first one present in the loaded package wins):
 
@@ -92,6 +99,7 @@ Therefore, this module blocks the final DHCP TLV writing path directly.
 * Android NetworkStack package:
   * `com.android.networkstack`
   * `com.google.android.networkstack` (Play-shipped NetworkStack, e.g. EEA / Pixel builds)
+  * in-process NetworkStack inside `system_server` (Android 11 and older — scope `system`)
 * Tested on:
   * HyperOS / Android 16
   * HyperOS 3 (Android 17) with Play-shipped `com.google.android.networkstack` — see compatibility notes
@@ -108,11 +116,15 @@ Other ROMs may use a different NetworkStack class name. See the compatibility no
 5. Set the scope to:
 
 ```text
+system
 com.android.networkstack
 com.google.android.networkstack
 ```
 
-(If your ROM only has one of the two packages, add that one.)
+(If your ROM only has one of the two packages, add that one. Add `system` only when the
+DHCP client runs inside `system_server` — i.e. Android 11 and older, or any ROM whose
+NetworkStack is the in-process variant. Hooked system server code lives in system server
+memory, so a reboot is required for the module to take effect there.)
 
 6. Reboot the device.
 7. Reconnect Wi-Fi.

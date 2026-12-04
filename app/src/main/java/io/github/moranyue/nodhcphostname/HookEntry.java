@@ -37,7 +37,9 @@ public class HookEntry extends XposedModule {
 
     @Override
     public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
-        log(Log.INFO, TAG, "Module loaded. runtimeApi=" + getApiVersion());
+        log(Log.INFO, TAG, "Module loaded. runtimeApi=" + getApiVersion()
+                + ", process=" + param.getProcessName()
+                + ", systemServer=" + param.isSystemServer());
     }
 
     @Override
@@ -52,7 +54,25 @@ public class HookEntry extends XposedModule {
         if (!isTarget) return;
         if (!param.isFirstPackage()) return;
 
-        ClassLoader cl = param.getDefaultClassLoader();
+        installHooks(param.getDefaultClassLoader(), param.getPackageName());
+    }
+
+    /**
+     * Called when system server is about to start its critical services.
+     *
+     * <p>Android 11 ships the in-process NetworkStack ({@code
+     * com.android.networkstack.inprocess}, {@code sharedUserId=android.uid.system},
+     * {@code android:process="system"}), so the DHCP client runs inside
+     * {@code system_server} rather than in a standalone app process. The framework
+     * replaces the first {@link #onPackageLoaded} callback of that process with this
+     * one, so it never reaches the package-name check above.
+     */
+    @Override
+    public void onSystemServerStarting(XposedModuleInterface.SystemServerStartingParam param) {
+        installHooks(param.getClassLoader(), "system_server");
+    }
+
+    private void installHooks(ClassLoader cl, String source) {
         Class<?> dhcpPacket = null;
 
         for (String className : DHCP_PACKET_CLASSES) {
@@ -66,7 +86,7 @@ public class HookEntry extends XposedModule {
         }
 
         if (dhcpPacket == null) {
-            log(Log.ERROR, TAG, "DhcpPacket class not found in " + param.getPackageName());
+            log(Log.ERROR, TAG, "DhcpPacket class not found in " + source);
             return;
         }
 
@@ -75,7 +95,7 @@ public class HookEntry extends XposedModule {
             hookAddTlvBytes(dhcpPacket);
             hookAddCommonClientTlvs(dhcpPacket);
 
-            log(Log.INFO, TAG, "Hooks installed in " + param.getPackageName());
+            log(Log.INFO, TAG, "Hooks installed in " + source);
         } catch (Throwable t) {
             log(Log.ERROR, TAG, "Failed to install hooks", t);
         }
@@ -209,6 +229,10 @@ public class HookEntry extends XposedModule {
         try {
             Field field = getDeclaredFieldInHierarchy(dhcpPacket, fieldName);
             field.set(packet, null);
+        } catch (NoSuchFieldException ignored) {
+            // Android 11's DhcpPacket has no mVendorId: option 60 is not emitted at all,
+            // so there is nothing to clear and no reason to warn on every packet.
+            log(Log.DEBUG, TAG, "Field " + fieldName + " does not exist, nothing to clear");
         } catch (Throwable t) {
             log(Log.WARN, TAG, "Failed to clear field " + fieldName, t);
         }

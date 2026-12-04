@@ -20,9 +20,16 @@ Vendor-Class (60): "android-dhcp-16"
 目标包名：
 
 ```text
+system
 com.android.networkstack
 com.google.android.networkstack
 ```
+
+其中 `system` 用于 Android 11 及更早的版本：这些系统中的 NetworkStack 是 in-process
+版本（`com.android.networkstack.inprocess`，`sharedUserId=android.uid.system`，
+`android:process="system"`），DHCP 客户端直接运行在 `system_server` 进程里，而不是独立
+的应用进程。在该进程中，框架会改为回调 `onSystemServerStarting()`，不再回调第一次
+`onPackageLoaded()`。
 
 运行时按顺序尝试以下类名（以加载的包中实际存在的类为准）：
 
@@ -92,6 +99,7 @@ DHCP 报文中仍然可能出现 Option 12 Hostname。
 * 系统存在 NetworkStack 包：
   * `com.android.networkstack`
   * `com.google.android.networkstack`（Play 商店分发的 NetworkStack，常见于 EEA / Pixel 版本）
+  * 运行在 `system_server` 中的 in-process NetworkStack（Android 11 及更早版本，作用域选 `system`）
 * 已测试环境：
   * HyperOS / Android 16
   * 搭载 Play 版 `com.google.android.networkstack` 的 HyperOS 3（Android 17）设备，详见兼容性说明
@@ -108,11 +116,15 @@ DHCP 报文中仍然可能出现 Option 12 Hostname。
 5. 将作用域设置为：
 
 ```text
+system
 com.android.networkstack
 com.google.android.networkstack
 ```
 
-（如果 ROM 中只存在其中一个包，添加对应的那个即可。）
+（如果 ROM 中只存在其中一个包，添加对应的那个即可。只有 DHCP 客户端运行在
+`system_server` 中时才需要添加 `system`，也就是 Android 11 及更早版本，或任何使用
+in-process NetworkStack 的 ROM。被挂钩的是 system server 中的代码，因此该处生效需要
+重启设备。）
 
 6. 重启设备。
 7. 重新连接 Wi-Fi。
