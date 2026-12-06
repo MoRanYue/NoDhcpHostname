@@ -172,6 +172,15 @@ the AOSP-style `com.android.networkstack.android.net.dhcp.DhcpPacket`, the legac
 hierarchy (`getDeclaredField`) to clear the `mHostName`/`mVendorId` fields, which are not
 always public on Google builds.
 
+Since v1.3.0 the module also targets `system`, which is how LSPosed names
+`system_server`. Android 11 and older releases ship the in-process NetworkStack
+(`com.android.networkstack.inprocess`) with `sharedUserId="android.uid.system"` and
+`android:process="system"`, so their DHCP client runs inside `system_server` and is
+reached through `onSystemServerStarting()` instead of the usual `onPackageLoaded()`
+callback. The settings screen was added in the same release: it writes through
+LSPosed remote preferences, so the value is picked up on the next DHCP exchange
+without restarting anything.
+
 If the module does not work on your ROM, decompile or inspect your `NetworkStack.apk` and search for:
 
 ```text

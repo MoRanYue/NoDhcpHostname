@@ -31,9 +31,10 @@ public class HookEntry extends XposedModule {
     private static final int OPT_PARAMETER_REQUEST_LIST = 55;
     private static final int OPT_VENDOR_CLASS_ID = 60;    // Vendor Class Identifier
 
-    /** Cached view of the module's remote preferences, refreshed on demand. */
+    /** Cached view of the module's remote preferences; re-resolved while null. */
     private volatile SharedPreferences remotePrefs;
-    private volatile boolean remotePrefsLookupFailed;
+    /** Keeps an unavailable framework from spamming the log on every packet. */
+    private volatile boolean remotePrefsWarned;
 
     @Override
     public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
@@ -96,9 +97,27 @@ public class HookEntry extends XposedModule {
             hookAddCommonClientTlvs(dhcpPacket);
 
             log(Log.INFO, TAG, "Hooks installed in " + source);
+            logOption55State();
         } catch (Throwable t) {
             log(Log.ERROR, TAG, "Failed to install hooks", t);
         }
+    }
+
+    /**
+     * Logs the option 55 setting once per injection so that "the option is never
+     * rewritten" can be told apart from "the profile is still set to the ROM value"
+     * by reading the log alone.
+     */
+    private void logOption55State() {
+        SharedPreferences prefs = remotePreferences();
+        if (prefs == null) {
+            log(Log.WARN, TAG, "Option 55: remote preferences unavailable at injection time");
+            return;
+        }
+        String profile = prefs.getString(Prefs.KEY_PROFILE, Prefs.PROFILE_OFF);
+        log(Log.INFO, TAG, "Option 55 profile=" + profile
+                + ", appendRequired=" + prefs.getBoolean(Prefs.KEY_APPEND_REQUIRED, true)
+                + ", table=" + Prefs.describe(Prefs.tableFor(profile)));
     }
 
     private void hookAddTlvString(Class<?> dhcpPacket) throws NoSuchMethodException {
@@ -185,10 +204,16 @@ public class HookEntry extends XposedModule {
     private byte[] spoofParameterRequestList() {
         try {
             SharedPreferences prefs = remotePreferences();
-            if (prefs == null) return null;
+            if (prefs == null) {
+                log(Log.DEBUG, TAG, "Option 55 left unchanged: remote preferences unavailable");
+                return null;
+            }
             String profile = prefs.getString(Prefs.KEY_PROFILE, Prefs.PROFILE_OFF);
             byte[] table = Prefs.tableFor(profile);
-            if (table == null) return null;
+            if (table == null) {
+                log(Log.DEBUG, TAG, "Option 55 left unchanged: profile is " + profile);
+                return null;
+            }
             boolean append = prefs.getBoolean(Prefs.KEY_APPEND_REQUIRED, true);
             return append ? Prefs.withRequiredOptions(table) : table;
         } catch (Throwable t) {
@@ -199,14 +224,21 @@ public class HookEntry extends XposedModule {
 
     private SharedPreferences remotePreferences() {
         SharedPreferences prefs = remotePrefs;
-        if (prefs != null || remotePrefsLookupFailed) return prefs;
+        if (prefs != null) return prefs;
         synchronized (this) {
-            if (remotePrefs == null && !remotePrefsLookupFailed) {
+            if (remotePrefs == null) {
                 try {
                     remotePrefs = getRemotePreferences(Prefs.GROUP);
                 } catch (Throwable t) {
-                    remotePrefsLookupFailed = true;
-                    log(Log.WARN, TAG, "Remote preferences are unavailable; option 12/60 blocking still applies", t);
+                    // The binder to the framework can still be missing on the very
+                    // first packet after boot, so a failure here is not permanent:
+                    // retry on the next call. Option 12/60 blocking does not depend
+                    // on preferences and keeps working meanwhile.
+                    if (!remotePrefsWarned) {
+                        remotePrefsWarned = true;
+                        log(Log.WARN, TAG, "Remote preferences are not available yet; "
+                                + "option 12/60 blocking still applies, option 55 is skipped", t);
+                    }
                 }
             }
             return remotePrefs;

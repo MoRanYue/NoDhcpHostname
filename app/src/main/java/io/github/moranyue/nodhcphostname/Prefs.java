@@ -12,7 +12,6 @@ public final class Prefs {
     /** Remote preferences group name. Must match on both sides. */
     public static final String GROUP = "config";
 
-    public static final String KEY_ENABLED = "opt55_enabled";
     public static final String KEY_PROFILE = "opt55_profile";
     public static final String KEY_APPEND_REQUIRED = "opt55_append_required";
 

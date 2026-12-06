@@ -171,6 +171,13 @@ AOSP 风格的 `com.android.networkstack.android.net.dhcp.DhcpPacket`、旧版 A
 `com.google.android.networkstack.android.net.dhcp.DhcpPacket`。此外，模块会沿类继承链查找
 （`getDeclaredField`）并将 `mHostName` / `mVendorId` 字段置空 —— 这些字段在 Google 版构建中不一定是 public。
 
+从 v1.3.0 起，模块还会作用于 `system`（LSPosed 用这个包名表示 `system_server`）。
+Android 11 及更早版本内置的是进程内 NetworkStack（`com.android.networkstack.inprocess`，
+`sharedUserId="android.uid.system"`、`android:process="system"`），DHCP 客户端运行在
+`system_server` 中，回调入口是 `onSystemServerStarting()` 而不是常规的 `onPackageLoaded()`。
+同一版本还加入了设置界面：它通过 LSPosed 远程偏好写入配置，下一次 DHCP 交互即生效，
+无需重启。
+
 如果模块在你的 ROM 上没有效果，可以反编译或查看 `NetworkStack.apk`，搜索以下关键词：
 
 ```text
